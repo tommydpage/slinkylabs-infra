@@ -1,0 +1,69 @@
+services:
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      - 8080:8080   # qBittorrent WebUI
+      - 8000:8000   # gluetun control API
+    volumes:
+      - ./gluetun:/gluetun
+    environment:
+      - VPN_SERVICE_PROVIDER=protonvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+      - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES}
+      - SERVER_COUNTRIES=${SERVER_COUNTRIES}
+      - VPN_PORT_FORWARDING=on
+      - VPN_PORT_FORWARDING_PROVIDER=${VPN_PORT_FORWARDING_PROVIDER}
+      - PORT_FORWARD_ONLY=on
+      - TZ=${TZ}
+      - UPDATER_PERIOD=24h
+      - VPN_PORT_FORWARDING_STATUS_FILE=/gluetun/forwarded_port
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "https://ipinfo.io/ip"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    # Restart the full stack (not gluetun alone) or qBit loses its network.
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - WEBUI_PORT=8080
+    volumes:
+      - ./qbit/config:/config
+      - /tank/media:/data
+      # Second mount keeps pre-existing torrents seeding without a recheck.
+      # /data is the hardlink-critical mount shared with the arr stack.
+      - /tank/media/downloads:/downloads
+    restart: unless-stopped
+
+  gluetun-qbit-port-sync:
+    image: snoringdragon/gluetun-qbittorrent-port-manager:latest
+    container_name: gluetun-qbit-port-sync
+    network_mode: "service:gluetun"
+    depends_on:
+      qbittorrent:
+        condition: service_started
+    environment:
+      - QBITTORRENT_SERVER=localhost
+      - QBITTORRENT_PORT=8080
+      - QBITTORRENT_USER=admin
+      - QBITTORRENT_PASS=${QBIT_PASS}
+      - PORT_FORWARDED=/gluetun/forwarded_port
+    volumes:
+      - ./gluetun:/gluetun:ro
+    restart: unless-stopped

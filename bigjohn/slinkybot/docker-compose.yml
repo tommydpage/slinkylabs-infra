@@ -1,0 +1,8 @@
+services:
+  slinkybot:
+    build: .
+    container_name: slinkybot
+    volumes:
+      - /home/tommy/appdata/minecraft/logs:/data/logs:ro
+    env_file: .env
+    restart: unless-stopped

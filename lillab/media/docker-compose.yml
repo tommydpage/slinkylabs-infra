@@ -1,0 +1,49 @@
+services:
+  plex:
+    image: lscr.io/linuxserver/plex:latest
+    container_name: plex
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Indiana/Indianapolis
+      - VERSION=docker
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "993"   # render group GID for hardware transcoding access
+    volumes:
+      - plex-config:/config
+      - /mnt/slinky-media:/data:ro
+    tmpfs:
+      - /transcode:rw,size=8g,mode=1777
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+
+  filebrowser:
+    image: filebrowser/filebrowser:latest
+    container_name: filebrowser
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "8085:80"
+    volumes:
+      - ./filebrowser/database:/database
+      - ./filebrowser/config:/config
+      - /mnt/slinky-media/games:/srv/games:ro
+      - /mnt/slinky-media/software:/srv/software:ro
+    environment:
+      - FB_DATABASE=/database/filebrowser.db
+      - FB_ROOT=/srv
+
+volumes:
+  plex-config:
+    external: true
+    name: appdata_plex-config
